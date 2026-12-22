@@ -32,7 +32,7 @@ jobs:
       - name: Install project and scanner dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r app/requirements-dev.txt semgrep
+          python -m pip install -r app/requirements-dev.txt semgrep==1.190.0
 
       - name: Run unit tests
         id: unit-tests
