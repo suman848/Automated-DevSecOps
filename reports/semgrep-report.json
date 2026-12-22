@@ -1,0 +1,93 @@
+{
+  "version": "1.190.0",
+  "results": [],
+  "errors": [],
+  "paths": {
+    "scanned": [
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\__init__.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\app.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\config.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\extensions.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\models.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\routes\\__init__.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\routes\\auth.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\routes\\dashboard.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\routes\\scans.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\services\\report_service.py",
+      "C:\\Users\\lakavath suman\\OneDrive\\Dokumen\\DTT\\DevOps Project\\Automated-DevSecOps\\app\\services\\security_service.py"
+    ]
+  },
+  "time": {
+    "rules": [],
+    "rules_parse_time": 0.15155673027038574,
+    "profiling_times": {
+      "config_time": 1.8410899639129639,
+      "core_time": 2.422337055206299,
+      "ignores_time": 0.0,
+      "total_time": 5.014078140258789
+    },
+    "parsing_time": {
+      "total_time": 0.11716747283935547,
+      "per_file_time": {
+        "mean": 0.0020922763007027766,
+        "std_dev": 6.286779469111044e-05
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_files": []
+    },
+    "scanning_time": {
+      "total_time": 1.0595829486846924,
+      "per_file_time": {
+        "mean": 0.0963257226076993,
+        "std_dev": 0.012754687425329899
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_files": []
+    },
+    "matching_time": {
+      "total_time": 0.49051856994628906,
+      "per_file_and_rule_time": {
+        "mean": 0.008759260177612303,
+        "std_dev": 0.00029534503373034634
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_rules_on_files": []
+    },
+    "tainting_time": {
+      "total_time": 0.18402361869812012,
+      "per_def_and_rule_time": {
+        "mean": 0.0009485753541140212,
+        "std_dev": 3.085249355166929e-06
+      },
+      "very_slow_stats": {
+        "time_ratio": 0.0,
+        "count_ratio": 0.0
+      },
+      "very_slow_rules_on_defs": []
+    },
+    "fixpoint_timeouts": [],
+    "prefiltering": {
+      "project_level_time": 0.0,
+      "file_level_time": 0.0,
+      "rules_with_project_prefilters_ratio": 0.0,
+      "rules_with_file_prefilters_ratio": 0.9933774834437086,
+      "rules_selected_ratio": 0.03371462974111981,
+      "rules_matched_ratio": 0.03371462974111981
+    },
+    "targets": [],
+    "total_bytes": 0,
+    "max_memory_bytes": 376018240
+  },
+  "engine_requested": "OSS",
+  "skipped_rules": [],
+  "profiling_results": []
+}

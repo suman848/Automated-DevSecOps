@@ -1,0 +1,52 @@
+{
+  "gate": {
+    "gate_status": "PASSED",
+    "pipeline_allowed": true,
+    "total_findings": 4,
+    "severity_counts": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 4,
+      "unknown": 0
+    },
+    "blocking_findings": [],
+    "failed_scanners": [],
+    "policy": {
+      "blocking_severities": [
+        "critical",
+        "high"
+      ],
+      "warning_severities": [
+        "medium",
+        "unknown"
+      ],
+      "allowed_severities": [
+        "low"
+      ]
+    }
+  },
+  "scanners": [
+    {
+      "scanner": "Bandit",
+      "success": true,
+      "total_findings": 4,
+      "report": "bandit-report.json",
+      "error": null
+    },
+    {
+      "scanner": "Semgrep",
+      "success": true,
+      "total_findings": 0,
+      "report": "semgrep-report.json",
+      "error": null
+    },
+    {
+      "scanner": "pip-audit",
+      "success": true,
+      "total_findings": 0,
+      "report": "dependency-report.json",
+      "error": null
+    }
+  ]
+}

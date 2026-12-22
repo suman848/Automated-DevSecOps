@@ -1,0 +1,42 @@
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Local application data and SQLite databases
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE/editor metadata and temporary files
+.idea/
+.vscode/.history/
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+
+# Operating-system files
+Thumbs.db
+Desktop.ini
+.DS_Store
+._*
