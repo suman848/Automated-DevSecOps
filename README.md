@@ -1,138 +1,273 @@
-# Automated DevSecOps Pipeline
+# Automated DevSecOps
 
-## CI/CD security gate
+## Project overview
 
-Both GitHub Actions (`.github/workflows/devsecops.yml`) and Jenkins (`Jenkinsfile`)
-use Python 3.12, install the development requirements and Semgrep, run the Python unit
-tests first, and then run the Bandit, Semgrep, and pip-audit scans. The scan step
-calls the existing `evaluate_security_gate()` policy; critical and high findings
-or a failed required scanner block the pipeline, while low and medium findings
-follow the existing policy and do not block it.
+Automated DevSecOps is a Python 3.12 Flask REST API for recording security scans
+and findings, with JWT authentication and role-based access. Its CI workflow
+runs unit tests, source dependency/security scanners, and a Docker image
+vulnerability scan. A shared security-gate policy determines whether the
+pipeline may continue.
 
-The runner writes separate scanner reports to `reports/bandit-report.json`,
-`reports/semgrep-report.json`, and `reports/dependency-report.json`, plus
-`reports/security-gate-report.json`. GitHub Actions uploads these as a workflow
-artifact, and Jenkins archives them even when a pipeline stage fails.
-Both pipelines first remove prior-run report files so failed or skipped scans
-cannot leave stale reports in the artifact. The GitHub upload step uses
-`if: always()`; Jenkins archives reports in its `post { always { ... } }` block.
-If unit tests pass but the source-security gate blocks, both pipelines still run
-the container scan to collect its report; the failed source gate remains a
-pipeline failure. If unit tests fail, security scans are skipped.
+The API stores scan records and findings; it does not itself execute scans
+against submitted repositories. The CI/local scanner scripts are separate
+from the application API.
 
-The workflow order is tests, the Bandit/Semgrep/pip-audit gate, then Docker
-image build and Trivy scan. There is currently no deployment or image-push
-stage; images are only built and scanned locally by the CI runner. Both CI
-systems invoke the same Python gate functions, so they share the critical/high
-blocking policy.
+## Features
 
-The workflows do not currently require GitHub Secrets or Jenkins credentials:
-they scan local source and a locally built image. The application reads
-`SECRET_KEY`, `JWT_SECRET_KEY`, and `DATABASE_URL` from its runtime environment;
-the CI jobs do not launch the application. `app/config.py` loads the root `.env`
-before reading settings. With `APP_ENV=production`, application startup rejects
-missing, placeholder, short, or identical signing keys and the default SQLite
-database URL. Set distinct signing keys of at least 32 characters and an
-explicit `DATABASE_URL` through the deployment environment or secret manager.
-If a future CI step needs credentials,
-store them in GitHub Actions Secrets or Jenkins Credentials and expose them only
-to that step as environment variables—never print them or pass them as Docker
-build arguments. Local `.env` files are ignored by Git; `.env.example` is the
-placeholder-only template. Copy it for local development and replace its
-placeholder values; never copy those values into production.
+- Account registration, login, and JWT-protected profile access.
+- `admin`, `analyst`, and `viewer` roles. Public registration creates viewers;
+  admins and analysts can create and manage scans and findings.
+- Scan records, scan status updates, findings, and dashboard summary APIs.
+- Bandit, Semgrep, and pip-audit source/dependency scans.
+- Docker image builds and Trivy vulnerability scans.
+- A security gate that blocks critical/high findings and scanner or report
+  failures.
+- JSON scan reports under `reports/`, with GitHub Actions artifact upload.
+- A production configuration check for signing keys and the database URL.
 
-## Run locally
+## Architecture and project structure
 
-Use Python 3.12 and run these commands from the project root.
+```text
+.
+├── .github/workflows/devsecops.yml  # GitHub Actions CI workflow
+├── app/
+│   ├── __init__.py                  # Flask application factory and routes
+│   ├── config.py                    # Environment-based configuration
+│   ├── extensions.py                # SQLAlchemy, migrations, JWT, CORS
+│   ├── models.py                    # User, scan, finding, audit-log models
+│   ├── routes/
+│   │   ├── auth.py                  # Registration, login, profile
+│   │   ├── dashboard.py             # Dashboard JSON endpoints
+│   │   └── scans.py                 # Scan and finding record endpoints
+│   ├── services/security_service.py # Scanner integration and gate policy
+│   ├── requirements.txt             # Runtime dependencies
+│   └── requirements-dev.txt         # Test and development scanner packages
+├── scripts/
+│   ├── run_security_gate.py         # Bandit, Semgrep, pip-audit and gate
+│   └── run_trivy_scan.py            # Docker build, Trivy scan and gate
+├── tests/                           # pytest suite
+├── reports/                         # Generated JSON security reports
+├── Dockerfile                       # Root application image definition
+└── README.md
+```
 
-### Windows PowerShell
+The `app/static/` and `app/templates/` files are currently empty placeholders;
+the implemented application surface is a JSON API. Other empty files/directories
+include `docker-compose.yml`, `database/init.sql`, `docker/Dockerfile`, and
+configuration placeholders under `monitoring/` and `security/`; they are not
+used by the current CI workflow.
+
+## Technology stack
+
+- Python 3.12 and Flask 3.1.
+- Flask-SQLAlchemy and Flask-Migrate for persistence and migration integration.
+- Flask-JWT-Extended for JWT authentication and Flask-CORS for CORS support.
+- SQLite is the configured local default; the dependencies also include the
+  PostgreSQL `psycopg` driver.
+- pytest, Bandit, Semgrep, pip-audit, Docker, and Trivy.
+- Gunicorn serves the containerized application.
+
+## Prerequisites
+
+- Python 3.12.
+- Docker Engine or Docker Desktop with a running Docker daemon for image builds
+  and Trivy scans.
+- Trivy on `PATH` for local image scans. The GitHub Actions workflow installs
+  Trivy itself.
+- Network access to install Python packages and retrieve scanner vulnerability
+  databases.
+
+## Local setup and installation
+
+Run these commands from the repository root in Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r app\requirements-dev.txt semgrep
-.\.venv\Scripts\python.exe -m pytest
-.\.venv\Scripts\python.exe -m scripts.run_security_gate
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+New-Item -ItemType Directory -Force instance | Out-Null
 ```
 
-### Linux or macOS shell
+Edit `.env` locally as needed. `.env.example` contains placeholders, not
+production credentials. `.env` is ignored by Git and excluded from the Docker
+build context. Never commit secrets or put them in Docker build arguments.
+
+Linux/macOS setup:
 
 ```sh
 python3.12 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -r app/requirements-dev.txt semgrep
-.venv/bin/python -m pytest
-.venv/bin/python -m scripts.run_security_gate
+test -f .env || cp .env.example .env
+mkdir -p instance
 ```
 
-The security-gate command returns exit code `0` when the pipeline is allowed and
-nonzero when the gate blocks it. pip-audit does not provide finding severity in
-its JSON output, so those findings retain the existing gate's `unknown` severity
-classification rather than introducing a second severity policy.
+## Environment variables
 
-## Docker image scan with Trivy
+`app/config.py` loads the root `.env` file and reads these settings:
 
-Install Docker Engine (or Docker Desktop on Windows) and Trivy before running an
-image scan. Follow the [official Trivy installation instructions](https://trivy.dev/latest/getting-started/installation/)
-and verify the CLI is available with `trivy --version`. Jenkins agents must have
-both `docker` and `trivy` on `PATH` and permission to access the Docker daemon.
-GitHub Actions installs Trivy in the workflow.
+| Variable | Purpose |
+| --- | --- |
+| `APP_ENV` | Selects the environment; defaults to `development`. |
+| `SECRET_KEY` | Flask signing key. |
+| `JWT_SECRET_KEY` | JWT signing key; configure a distinct value from `SECRET_KEY`. |
+| `DATABASE_URL` | SQLAlchemy database connection string; defaults to the local SQLite database. |
 
-From the project root, run the shared local/CI command:
+For production, set both signing keys through the deployment environment or a
+secret manager. Production startup rejects missing, short, placeholder,
+development-default, or identical signing keys, as well as the default SQLite
+URL. Use distinct random signing keys of at least 32 characters and an explicit
+production database URL. Do not copy placeholder values from `.env.example`
+into production.
 
-```sh
-python -m scripts.run_trivy_scan
+## Running the Flask application
+
+Start the development server from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app app:create_app run --host 127.0.0.1 --port 5000
 ```
 
-The command builds the root `Dockerfile` as
+The health endpoint is `GET http://127.0.0.1:5000/health`. Database-backed
+endpoints require an initialized database schema. The models are defined in
+`app/models.py`, but this repository does not contain populated SQL
+initialization scripts or checked-in migration scripts.
+
+### API endpoints
+
+All endpoints below return JSON. JWT authentication is required except for
+health, registration, and login.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Application health check. |
+| `POST` | `/api/auth/register` | Register a viewer account. |
+| `POST` | `/api/auth/login` | Authenticate and receive a JWT. |
+| `GET` | `/api/auth/me` | Return the authenticated user's profile. |
+| `GET` | `/api/dashboard/summary` | Return scan totals, finding counts, and recent scans. |
+| `GET` | `/api/dashboard/findings` | Return recent findings visible to the user. |
+| `POST` | `/api/scans/` | Create a scan record; admin or analyst only. |
+| `GET` | `/api/scans/` | List scans visible to the user. |
+| `GET` | `/api/scans/<scan_id>` | Get a scan and its findings. |
+| `POST` | `/api/scans/<scan_id>/findings` | Add a finding; admin or analyst only. |
+| `PATCH` | `/api/scans/<scan_id>/status` | Update a scan status; admin or analyst only. |
+
+Admins can see all scans. Analysts and viewers are scoped to their own scans;
+viewers cannot create scans, add findings, or change scan status.
+
+## Running tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+A verified GitHub Actions run passed all 52 pytest tests.
+
+## Running security scans
+
+The source security runner invokes Bandit on the `app/` tree, Semgrep with its
+Python ruleset, and pip-audit against `app/requirements.txt`. It writes separate
+JSON reports to:
+
+- `reports/bandit-report.json`
+- `reports/semgrep-report.json`
+- `reports/dependency-report.json`
+- `reports/security-gate-report.json`
+
+Run the scanners and evaluate their results with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.run_security_gate
+```
+
+## Running the security gate
+
+The command above runs all three required source scanners and applies the
+existing `evaluate_security_gate()` policy. It exits successfully only when
+all required scanners complete and no blocking finding is present. See
+[Security gate policy](#security-gate-policy) for the severity behavior.
+
+The container gate is run separately with
+[`scripts/run_trivy_scan.py`](scripts/run_trivy_scan.py); it builds the image,
+scans it, and applies the same policy.
+
+## Building the Docker image
+
+Build the root `Dockerfile` from the repository root:
+
+```powershell
+docker build -t automated-devsecops:local .
+```
+
+The image uses the Python 3.12 Alpine base, exposes port 8000, and starts the
+application with Gunicorn. The Dockerfile creates and runs as a non-root `app`
+user. Runtime dependencies are installed from `app/requirements.txt`; test and
+scanner packages are not installed into the runtime image.
+
+## Running Trivy scans
+
+Install Trivy using the
+[official installation instructions](https://trivy.dev/latest/getting-started/installation/)
+and confirm it is available with `trivy --version`. Docker must also be running.
+
+From the project root, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.run_trivy_scan
+```
+
+This command builds the root Dockerfile with the default tag
 `automated-devsecops:trivy-scan`, scans the image's OS and application
-dependencies, and writes Trivy's JSON report to `reports/trivy-report.json`.
-Use `--image-tag <tag>` to select a different local image tag. The scan does not
-filter vulnerability severities; the existing `evaluate_security_gate()`
-function blocks CRITICAL and HIGH findings and scanner or report failures.
-MEDIUM and LOW counts are displayed in the console summary.
+dependencies, and writes `reports/trivy-report.json`. A different tag can be
+selected with `--image-tag <tag>`. The script requires both the Docker CLI and
+Trivy CLI on `PATH`.
 
-The workflow runs this container scan after the Python tests and existing
-security gate, then includes the Trivy report in the existing CI report
-artifacts. `.dockerignore` excludes environment files, reports, and local
-development files from the build context; runtime secrets must be provided
-through deployment environment configuration, not Docker build arguments or
-image files.
+## GitHub Actions pipeline
 
-The container installs only `app/requirements.txt` (runtime dependencies).
-Tests, Bandit, and pip-audit are installed separately through
-`app/requirements-dev.txt`. The image removes pip and packaging tools after
-installation so their bundled dependencies are not shipped in the runtime image.
+The workflow is `.github/workflows/devsecops.yml`. It runs on pushes, pull
+requests, and manual dispatch, uses Python 3.12, and follows this sequence:
 
-## Trivy remediation record
+1. Clears prior JSON reports.
+2. Installs project and scanner dependencies.
+3. Runs pytest before security scanning.
+4. Runs Bandit, Semgrep, and pip-audit through the source security gate.
+5. Sets up Trivy 0.77.0, builds the Docker image, and scans it.
+6. Uploads `reports/*.json` as the `security-scan-reports` artifact, including
+   when a scan fails.
 
-The supplied 2026-12-22 Debian 13.8 report had 53 HIGH records with no
-`FixedVersion` reported by Trivy:
+If tests pass but the source gate blocks, the workflow still attempts the
+container scan so its report can be collected; the failed gate still fails the
+job. If tests fail, scans are skipped. The workflow does not deploy or push the
+image.
 
-| Package(s) | Installed version(s) | CVE ID(s) | Severity | Fixed version |
-| --- | --- | --- | --- | --- |
-| `bsdutils`, `libblkid1`, `liblastlog2-2`, `libmount1`, `libsmartcols1`, `libuuid1`, `mount`, `util-linux` | `2.41.5-0+deb13u1` | `CVE-2026-76642`, `CVE-2026-78408`, `CVE-2026-78409`, `CVE-2026-78410` | HIGH | Not reported |
-| `login` | `1:4.16.0-2+really2.41.5-0+deb13u1` | Same four util-linux CVEs above | HIGH | Not reported |
-| `dpkg` | `1.22.22` | `CVE-2026-91094` | HIGH | Not reported |
-| `libacl1` | `2.3.2-2+b1` | `CVE-2026-54369` | HIGH | Not reported |
-| `libc-bin`, `libc6` | `2.41-12+deb13u6` | `CVE-2026-146838` | HIGH | Not reported |
-| `libncursesw6`, `libtinfo6`, `ncurses-base`, `ncurses-bin` | `6.5+20250216-2` | `CVE-2025-69720` | HIGH | Not reported |
-| `libsqlite3-0` | `3.46.1-7+deb13u2` | `CVE-2026-119373`, `CVE-2026-119374`, `CVE-2026-119379`, `CVE-2026-119586`, `CVE-2026-154739`, `CVE-2026-154740` | HIGH | Not reported |
-| `libsystemd0`, `libudev1` | `257.13-1~deb13u1` | `CVE-2026-16742` | HIGH | Not reported |
-| `perl-base` | `5.40.1-6+deb13u1` | `CVE-2026-9538` | HIGH | Not reported |
+## Security gate policy
 
-The original report also had 19 UNKNOWN records with no fixed version:
-`liblzma5` 5.8.1-1+deb13u2 (`TEMP-0000000-071C74`,
-`TEMP-0000000-6EAC3E`, `TEMP-0000000-BA0480`); `libseccomp2` 2.6.0-2
-(`TEMP-0000000-402D17`, `TEMP-0000000-414660`, `TEMP-0000000-43231F`,
-`TEMP-0000000-AE2C66`, `TEMP-0000000-ED49F3`, `TEMP-0000000-F88C7E`,
-`TEMP-0000000-FCA4C0`); and `libsqlite3-0` 3.46.1-7+deb13u2
-(`CVE-2026-156327` through `CVE-2026-156335`).
+Both the source and container runners use the existing
+`evaluate_security_gate()` function:
 
-No ignore rules were added. The image now uses the maintained official Python
-3.12 Alpine 3.23 base, contains runtime dependencies only, and upgrades its
-base packages during a fresh build. The report's fixable Python findings were
-addressed with certifi 2026.10.18, msgpack 1.2.3, setuptools 84.1.0,
-urllib3 2.8.0, wheel 0.46.2, and jaraco.context 6.1.0 in the development
-requirements; pip 26.2.0 is used for installation and removed from the runtime
-image. The final Trivy report at `reports/trivy-report.json` contains zero
-findings, so none of the original no-fixed-version findings remain in the
-rebuilt image.
+| Finding/check result | Gate behavior |
+| --- | --- |
+| CRITICAL or HIGH finding | Blocks the pipeline. |
+| MEDIUM or UNKNOWN finding | Warning; does not by itself block the pipeline. |
+| LOW finding | Allowed; does not block the pipeline. |
+| Required scanner, Docker build, or report failure | Blocks the pipeline. |
+
+The gate does not suppress findings or add scanner-specific exceptions.
+pip-audit findings are classified as `UNKNOWN` because its JSON output does not
+provide severity to the current integration.
+
+## Limitations and future enhancements
+
+- The API manages scan records and findings; scan execution is performed by the
+  CI/local scripts, not by an API request.
+- The HTML templates and static CSS/JavaScript are empty placeholders; no
+  browser-based dashboard or login interface is implemented.
+- Database models exist, but the repository has no populated `database/init.sql`
+  or checked-in migrations. Provision the database schema before using
+  database-backed API endpoints.
+- `docker-compose.yml` and `docker/Dockerfile` are empty; use the root
+  `Dockerfile` and direct Docker commands.
+- A `Jenkinsfile` is present, but this README does not claim a verified Jenkins
+  run. SonarQube, OWASP ZAP, SBOM generation, Prometheus, Grafana, and deployment
+  are not implemented by the current workflow.
