@@ -25,7 +25,12 @@ def test_github_actions_orders_tests_scans_and_report_upload():
     assert steps[upload_index]["with"]["path"] == "reports/*.json"
     assert "python -m scripts.run_security_gate" in steps[source_scan_index]["run"]
     assert "python -m scripts.run_trivy_scan" in steps[image_scan_index]["run"]
-    assert steps[step_names.index("Set up Trivy")]["if"].startswith("${{ always()")
+    trivy_setup = steps[step_names.index("Set up Trivy")]
+    assert trivy_setup["if"].startswith("${{ always()")
+    assert trivy_setup["uses"] == (
+        "aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241"
+    )
+    assert trivy_setup["with"]["version"] == "v0.77.0"
     assert "steps.unit-tests.outcome == 'success'" in steps[image_scan_index]["if"]
     assert not any("deploy" in name.lower() for name in step_names)
 
