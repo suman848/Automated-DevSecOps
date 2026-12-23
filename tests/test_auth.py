@@ -4,7 +4,8 @@ def test_user_registration(client):
         json={
             "username": "suman",
             "email": "suman@example.com",
-            "password": "SecurePass123!"
+            "password": "SecurePass123!",
+            "role": "admin"
         }
     )
 

@@ -1,5 +1,199 @@
+import json
+
+import pytest
+
+from app.extensions import db
+from app.models import AuditLog, Finding, Scan
+from app.routes import dashboard as dashboard_routes
+
+
+@pytest.mark.parametrize(
+    ("role", "scan_type"),
+    [
+        ("analyst", "SAST"),
+        ("admin", "SEMGREP"),
+        ("analyst", "SCA"),
+        ("admin", "FULL")
+    ]
+)
+def test_authorized_users_can_start_supported_scans(
+    app, client, create_user, auth_headers, monkeypatch, role, scan_type
+):
+    create_user("scanuser", "scanuser@example.com", role=role)
+    headers = auth_headers("scanuser")
+    monkeypatch.setattr(
+        "app.routes.scans.run_security_scan",
+        lambda requested_type: {
+            "success": True,
+            "findings": [],
+            "scanner_results": [
+                {
+                    "scanner": requested_type,
+                    "success": True,
+                    "total_findings": 0
+                }
+            ]
+        }
+    )
+
+    response = client.post(
+        "/api/scans/start",
+        headers=headers,
+        json={"project_name": "Test Project", "scan_type": scan_type}
+    )
+
+    assert response.status_code == 201
+    result = response.get_json()
+    assert result["execution_success"] is True
+    assert result["scan"]["scan_type"] == scan_type
+    assert result["scan"]["status"] == "completed"
+    with app.app_context():
+        scan = db.session.get(Scan, result["scan"]["id"])
+        assert scan.started_at is not None
+        assert scan.completed_at is not None
+        assert AuditLog.query.filter_by(action="SCAN_STARTED").count() == 1
+        assert AuditLog.query.filter_by(action="SCAN_COMPLETED").count() == 1
+
+
+def test_viewer_cannot_start_scan(client, create_user, auth_headers):
+    create_user("viewer1", "viewer@example.com", role="viewer")
+    response = client.post(
+        "/api/scans/start",
+        headers=auth_headers("viewer1"),
+        json={"project_name": "Test Project", "scan_type": "SAST"}
+    )
+
+    assert response.status_code == 403
+
+
+def test_scan_start_rejects_unsupported_type(
+    client, create_user, auth_headers
+):
+    create_user("analyst1", "analyst@example.com", role="analyst")
+    response = client.post(
+        "/api/scans/start",
+        headers=auth_headers("analyst1"),
+        json={"project_name": "Test Project", "scan_type": "CONTAINER"}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["allowed_types"] == [
+        "FULL", "SAST", "SCA", "SEMGREP"
+    ]
+
+
+def test_successful_scan_persists_findings_and_counts(
+    app, client, create_user, auth_headers, monkeypatch
+):
+    create_user("analyst1", "analyst@example.com", role="analyst")
+    monkeypatch.setattr(
+        "app.routes.scans.run_security_scan",
+        lambda scan_type: {
+            "success": True,
+            "findings": [
+                {
+                    "title": "High severity issue",
+                    "severity": "high",
+                    "tool_name": "Semgrep"
+                },
+                {
+                    "title": "Unrated dependency issue",
+                    "severity": "unknown",
+                    "tool_name": "pip-audit"
+                }
+            ],
+            "scanner_results": [
+                {"scanner": "Semgrep", "success": True, "total_findings": 1},
+                {"scanner": "pip-audit", "success": True, "total_findings": 1}
+            ]
+        }
+    )
+
+    response = client.post(
+        "/api/scans/start",
+        headers=auth_headers("analyst1"),
+        json={"project_name": "Test Project", "scan_type": "FULL"}
+    )
+
+    assert response.status_code == 201
+    scan_data = response.get_json()["scan"]
+    assert scan_data["status"] == "completed"
+    assert scan_data["total_findings"] == 2
+    assert scan_data["high_count"] == 1
+    with app.app_context():
+        scan = db.session.get(Scan, scan_data["id"])
+        assert Finding.query.filter_by(scan_id=scan.id).count() == 2
+        assert scan.completed_at is not None
+
+
+def test_scanner_failure_marks_scan_failed(
+    app, client, create_user, auth_headers, monkeypatch
+):
+    create_user("analyst1", "analyst@example.com", role="analyst")
+    monkeypatch.setattr(
+        "app.routes.scans.run_security_scan",
+        lambda scan_type: {
+            "success": False,
+            "error": "Semgrep failed.",
+            "findings": [],
+            "scanner_results": [
+                {
+                    "scanner": "Semgrep",
+                    "success": False,
+                    "error": "Semgrep failed."
+                }
+            ]
+        }
+    )
+
+    response = client.post(
+        "/api/scans/start",
+        headers=auth_headers("analyst1"),
+        json={"project_name": "Test Project", "scan_type": "SEMGREP"}
+    )
+
+    assert response.status_code == 201
+    scan_data = response.get_json()["scan"]
+    assert scan_data["status"] == "failed"
+    assert response.get_json()["execution_success"] is False
+    with app.app_context():
+        scan = db.session.get(Scan, scan_data["id"])
+        assert scan.started_at is not None
+        assert scan.completed_at is not None
+        assert AuditLog.query.filter_by(action="SCAN_FAILED").count() == 1
+
+
+def test_scanner_exception_marks_scan_failed(
+    client, create_user, auth_headers, monkeypatch
+):
+    create_user("analyst1", "analyst@example.com", role="analyst")
+
+    def raise_scanner_error(scan_type):
+        raise RuntimeError("Scanner process failed.")
+
+    monkeypatch.setattr(
+        "app.routes.scans.run_security_scan",
+        raise_scanner_error
+    )
+
+    response = client.post(
+        "/api/scans/start",
+        headers=auth_headers("analyst1"),
+        json={"project_name": "Test Project", "scan_type": "SAST"}
+    )
+
+    assert response.status_code == 201
+    assert response.get_json()["scan"]["status"] == "failed"
+
+
 def test_dashboard_requires_login(client):
     response = client.get("/api/dashboard/summary")
+
+    assert response.status_code == 401
+
+
+def test_dashboard_reports_requires_login(client):
+    response = client.get("/api/dashboard/reports")
 
     assert response.status_code == 401
 
@@ -42,7 +236,7 @@ def test_analyst_can_create_scan(
 
 
 def test_analyst_can_add_finding(
-    client, create_user, auth_headers
+    client, create_user, auth_headers, mark_scan_running
 ):
     create_user("analyst1", "analyst@example.com", role="analyst")
     headers = auth_headers("analyst1")
@@ -58,13 +252,7 @@ def test_analyst_can_add_finding(
 
     scan_id = scan_response.get_json()["scan"]["id"]
 
-    status_response = client.patch(
-        f"/api/scans/{scan_id}/status",
-        headers=headers,
-        json={"status": "running"}
-    )
-
-    assert status_response.status_code == 200
+    mark_scan_running(scan_id)
 
     finding_response = client.post(
         f"/api/scans/{scan_id}/findings",
@@ -102,6 +290,109 @@ def test_dashboard_summary(
     assert data["summary"]["total_findings"] == 0
 
 
+def test_dashboard_reports_uses_available_json_reports(
+    client, create_user, auth_headers, tmp_path, monkeypatch
+):
+    create_user("analyst1", "analyst@example.com", role="analyst")
+    headers = auth_headers("analyst1")
+    monkeypatch.setattr(dashboard_routes, "REPORTS_DIR", tmp_path)
+
+    report_data = {
+        "bandit-report.json": {
+            "results": [{
+                "test_name": "assert_used",
+                "issue_text": "Use of assert detected.",
+                "issue_severity": "MEDIUM",
+                "filename": "app/example.py",
+                "line_number": 12
+            }]
+        },
+        "semgrep-report.json": {
+            "results": [{
+                "check_id": "python.lang.security.audit",
+                "path": "app/example.py",
+                "start": {"line": 8},
+                "extra": {
+                    "severity": "ERROR",
+                    "message": "Semgrep test finding."
+                }
+            }]
+        },
+        "dependency-report.json": {
+            "dependencies": [{
+                "name": "example-package",
+                "version": "1.0",
+                "vulns": [{"id": "GHSA-test", "description": "Test advisory."}]
+            }]
+        },
+        "trivy-report.json": {
+            "Trivy": {"Version": "0.77.0"},
+            "Results": [{
+                "Target": "example-image",
+                "Vulnerabilities": [{
+                    "VulnerabilityID": "CVE-2026-0001",
+                    "Severity": "CRITICAL",
+                    "Title": "Test container vulnerability."
+                }]
+            }]
+        },
+        "security-gate-report.json": {
+            "gate": {
+                "gate_status": "PASSED",
+                "pipeline_allowed": True,
+                "total_findings": 4,
+                "severity_counts": {"medium": 1, "high": 1, "critical": 1, "unknown": 1}
+            },
+            "scanners": [
+                {"scanner": "Bandit", "success": True},
+                {"scanner": "Semgrep", "success": True},
+                {"scanner": "pip-audit", "success": True}
+            ]
+        }
+    }
+
+    for filename, report in report_data.items():
+        (tmp_path / filename).write_text(json.dumps(report), encoding="utf-8")
+
+    response = client.get("/api/dashboard/reports", headers=headers)
+
+    assert response.status_code == 200
+    data = response.get_json()
+    scanners = {scanner["name"]: scanner for scanner in data["scanners"]}
+
+    assert scanners["Bandit"]["status"] == "passed"
+    assert scanners["Bandit"]["severity_counts"]["medium"] == 1
+    assert scanners["Semgrep"]["severity_counts"]["high"] == 1
+    assert scanners["pip-audit"]["severity_counts"]["unknown"] == 1
+    assert scanners["Trivy"]["status"] == "report available; execution status unknown"
+    assert scanners["Trivy"]["severity_counts"]["critical"] == 1
+    assert data["pipeline"]["security_gate"]["status"] == "PASSED"
+    assert data["pipeline"]["jenkins_status"] == "unavailable"
+    assert data["project"]["trivy"]["version"] == "0.77.0"
+
+
+def test_dashboard_reports_marks_missing_reports_unavailable(
+    client, create_user, auth_headers, tmp_path, monkeypatch
+):
+    create_user("analyst1", "analyst@example.com", role="analyst")
+    headers = auth_headers("analyst1")
+    monkeypatch.setattr(dashboard_routes, "REPORTS_DIR", tmp_path)
+    (tmp_path / "bandit-report.json").write_text("{", encoding="utf-8")
+
+    response = client.get("/api/dashboard/reports", headers=headers)
+
+    assert response.status_code == 200
+    data = response.get_json()
+    scanners = {scanner["name"]: scanner for scanner in data["scanners"]}
+    assert scanners["Bandit"]["status"] == "invalid"
+    assert all(
+        scanners[name]["status"] == "unavailable"
+        for name in ("Semgrep", "pip-audit", "Trivy")
+    )
+    assert all(not scanner["available"] for scanner in data["scanners"])
+    assert data["pipeline"]["security_gate"]["available"] is False
+
+
 def test_admin_can_view_all_users_scans(
     client, create_user, auth_headers
 ):
@@ -135,7 +426,7 @@ def test_admin_can_view_all_users_scans(
 
 
 def test_analyst_can_view_own_findings_only(
-    client, create_user, auth_headers
+    client, create_user, auth_headers, mark_scan_running
 ):
     create_user("analyst1", "analyst1@example.com", role="analyst")
     create_user("analyst2", "analyst2@example.com", role="analyst")
@@ -151,11 +442,7 @@ def test_analyst_can_view_own_findings_only(
 
     scan_id = scan_response.get_json()["scan"]["id"]
 
-    client.patch(
-        f"/api/scans/{scan_id}/status",
-        headers=headers1,
-        json={"status": "running"}
-    )
+    mark_scan_running(scan_id)
 
     client.post(
         f"/api/scans/{scan_id}/findings",
@@ -178,7 +465,7 @@ def test_analyst_can_view_own_findings_only(
 
 
 def test_dashboard_severity_distribution(
-    client, create_user, auth_headers
+    client, create_user, auth_headers, mark_scan_running
 ):
     create_user("analyst1", "analyst1@example.com", role="analyst")
     headers = auth_headers("analyst1")
@@ -191,11 +478,7 @@ def test_dashboard_severity_distribution(
 
     scan_id = scan_response.get_json()["scan"]["id"]
 
-    client.patch(
-        f"/api/scans/{scan_id}/status",
-        headers=headers,
-        json={"status": "running"}
-    )
+    mark_scan_running(scan_id)
 
     for severity in ["critical", "high", "medium"]:
         response = client.post(
@@ -226,7 +509,7 @@ def test_dashboard_severity_distribution(
 
 
 def test_dashboard_findings_returns_findings(
-    client, create_user, auth_headers
+    client, create_user, auth_headers, mark_scan_running
 ):
     create_user("analyst1", "analyst1@example.com", role="analyst")
     headers = auth_headers("analyst1")
@@ -239,11 +522,7 @@ def test_dashboard_findings_returns_findings(
 
     scan_id = scan_response.get_json()["scan"]["id"]
 
-    client.patch(
-        f"/api/scans/{scan_id}/status",
-        headers=headers,
-        json={"status": "running"}
-    )
+    mark_scan_running(scan_id)
 
     client.post(
         f"/api/scans/{scan_id}/findings",
@@ -361,7 +640,7 @@ def test_admin_can_access_another_users_scan(
 
 
 def test_invalid_finding_severity_is_rejected(
-    client, create_user, auth_headers
+    client, create_user, auth_headers, mark_scan_running
 ):
     create_user("analyst8", "analyst8@example.com", role="analyst")
     headers = auth_headers("analyst8")
@@ -374,11 +653,7 @@ def test_invalid_finding_severity_is_rejected(
 
     scan_id = scan_response.get_json()["scan"]["id"]
 
-    client.patch(
-        f"/api/scans/{scan_id}/status",
-        headers=headers,
-        json={"status": "running"}
-    )
+    mark_scan_running(scan_id)
 
     response = client.post(
         f"/api/scans/{scan_id}/findings",
@@ -394,7 +669,7 @@ def test_invalid_finding_severity_is_rejected(
 
 
 def test_invalid_line_number_is_rejected(
-    client, create_user, auth_headers
+    client, create_user, auth_headers, mark_scan_running
 ):
     create_user("analyst9", "analyst9@example.com", role="analyst")
     headers = auth_headers("analyst9")
@@ -407,11 +682,7 @@ def test_invalid_line_number_is_rejected(
 
     scan_id = scan_response.get_json()["scan"]["id"]
 
-    client.patch(
-        f"/api/scans/{scan_id}/status",
-        headers=headers,
-        json={"status": "running"}
-    )
+    mark_scan_running(scan_id)
 
     response = client.post(
         f"/api/scans/{scan_id}/findings",

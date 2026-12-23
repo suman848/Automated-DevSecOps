@@ -1,0 +1,197 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DevSecOps | Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="dashboard-body">
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <span class="brand-logo">⬡</span>
+            <span>Automated<br>DevSecOps</span>
+        </div>
+
+        <nav aria-label="Dashboard sections">
+            <a class="active" href="#dashboard" data-section="dashboard"
+               data-title="Dashboard"
+               data-subtitle="Overview of application scan records and findings"
+               aria-current="page">▦ Dashboard</a>
+            <a href="#pipeline" data-section="pipeline"
+               data-title="Pipeline"
+               data-subtitle="Configured Jenkins stages and recorded gate status">⚙ Pipeline</a>
+            <a href="#security-scans" data-section="security-scans"
+               data-title="Security Scans"
+               data-subtitle="Actual scanner reports and recorded scan jobs">⬡ Security Scans</a>
+            <a href="#findings" data-section="findings"
+               data-title="Findings"
+               data-subtitle="Vulnerability findings recorded in the application database">⚠ Findings</a>
+            <a href="#project-info" data-section="project-info"
+               data-title="Project Info"
+               data-subtitle="Repository, runtime, and security tooling information">▣ Project Info</a>
+        </nav>
+
+        <button id="logoutButton" class="logout-button" type="button">↪ Logout</button>
+    </aside>
+
+    <main class="dashboard-main">
+        <header class="topbar">
+            <div>
+                <h1 id="pageTitle">Dashboard</h1>
+                <p id="pageSubtitle" class="muted">Overview of application scan records and findings</p>
+            </div>
+            <div class="user-info">
+                <span id="welcomeUser">Loading user...</span>
+                <span class="status-pill">● Connected</span>
+            </div>
+        </header>
+
+        <div id="dashboardMessage" class="message" role="status" aria-live="polite"></div>
+
+        <section class="dashboard-section" id="dashboard">
+            <div class="metrics-grid">
+                <article class="metric-card">
+                    <p>Total Scans</p>
+                    <h2 id="totalScans">--</h2>
+                    <span>Recorded scans</span>
+                </article>
+                <article class="metric-card">
+                    <p>Completed Scans</p>
+                    <h2 id="completedScans">--</h2>
+                    <span>Successfully completed</span>
+                </article>
+                <article class="metric-card">
+                    <p>Running Scans</p>
+                    <h2 id="runningScans">--</h2>
+                    <span>Currently running</span>
+                </article>
+                <article class="metric-card">
+                    <p>Total Findings</p>
+                    <h2 id="totalFindings">--</h2>
+                    <span>Recorded vulnerabilities</span>
+                </article>
+            </div>
+
+            <div class="content-grid">
+                <article class="panel">
+                    <h2>Security Severity Distribution</h2>
+                    <p class="muted">Findings stored in the application database</p>
+                    <div class="severity-row"><span>Critical</span><strong id="criticalCount">0</strong></div>
+                    <div class="severity-row"><span>High</span><strong id="highCount">0</strong></div>
+                    <div class="severity-row"><span>Medium</span><strong id="mediumCount">0</strong></div>
+                    <div class="severity-row"><span>Low</span><strong id="lowCount">0</strong></div>
+                </article>
+
+                <article class="panel table-panel">
+                    <h2>Recent Scans</h2>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr><th>Project</th><th>Scan Type</th><th>Status</th><th>Findings</th></tr>
+                            </thead>
+                            <tbody id="recentScans">
+                                <tr><td colspan="4">Loading scans...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <section class="dashboard-section" id="pipeline" hidden>
+            <article class="panel">
+                <h2>Pipeline Information</h2>
+                <p class="muted">Jenkins execution details are shown only when supplied by Jenkins.</p>
+                <div class="info-row"><span>Jenkins build status</span><strong id="jenkinsStatus">Unavailable</strong></div>
+                <div class="info-row"><span>Local security gate report</span><strong id="gateStatus">Unavailable</strong></div>
+                <p id="jenkinsMessage" class="muted small"></p>
+                <h3 class="subheading">Configured pipeline stages</h3>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Stage</th><th>Execution status</th></tr></thead>
+                        <tbody id="pipelineStages">
+                            <tr><td colspan="2">Loading pipeline information...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="dashboard-section" id="security-scans" hidden>
+            <article class="panel scan-start-panel">
+                <h2>Start a Security Scan</h2>
+                <p id="scanPermissionMessage" class="muted" hidden>
+                    Scan execution is available to analyst and admin users.
+                </p>
+                <form id="startScanForm" class="scan-start-form" hidden>
+                    <label for="scanProjectName">Project name</label>
+                    <input id="scanProjectName" name="project_name" type="text"
+                           maxlength="150" required>
+                    <label for="scanType">Scan type</label>
+                    <select id="scanType" name="scan_type" required>
+                        <option value="SAST">SAST (Bandit and Semgrep)</option>
+                        <option value="SEMGREP">Semgrep</option>
+                        <option value="SCA">SCA (pip-audit)</option>
+                        <option value="FULL">Full (all supported scanners)</option>
+                    </select>
+                    <button id="startScanButton" type="submit">Start Scan</button>
+                </form>
+                <p id="scanExecutionMessage" class="muted" role="status"
+                   aria-live="polite"></p>
+            </article>
+            <div id="scannerResults" class="scanner-grid">
+                <p class="muted">Loading scanner reports...</p>
+            </div>
+            <article class="panel table-panel">
+                <h2>Recorded Scan Jobs</h2>
+                <p class="muted">Database scan records, separate from CI scanner report files.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Project</th><th>Scan Type</th><th>Status</th><th>Findings</th></tr>
+                        </thead>
+                        <tbody id="scanRecords">
+                            <tr><td colspan="4">Loading scan records...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="dashboard-section" id="findings" hidden>
+            <article class="panel table-panel">
+                <h2>Security Findings</h2>
+                <p class="muted">Findings recorded against scans in the application database.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Finding</th><th>Severity</th><th>Tool</th><th>Status</th></tr>
+                        </thead>
+                        <tbody id="recentFindings">
+                            <tr><td colspan="4">Loading findings...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="dashboard-section" id="project-info" hidden>
+            <article class="panel">
+                <h2>Project Information</h2>
+                <div class="info-row"><span>GitHub repository</span><strong id="projectRepository">Unavailable</strong></div>
+                <div class="info-row"><span>Branch</span><strong id="projectBranch">Unavailable</strong></div>
+                <div class="info-row"><span>Python version</span><strong id="projectPython">Unavailable</strong></div>
+                <div class="info-row"><span>Jenkins</span><strong id="projectJenkins">Unavailable</strong></div>
+                <div class="info-row"><span>Docker</span><strong id="projectDocker">Unavailable</strong></div>
+                <div class="info-row"><span>Trivy</span><strong id="projectTrivy">Unavailable</strong></div>
+                <p id="projectBranchSource" class="muted small"></p>
+            </article>
+        </section>
+
+        <footer>Automated DevSecOps | Security Management Dashboard</footer>
+    </main>
+
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

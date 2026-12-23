@@ -364,32 +364,81 @@ def run_trivy_scan(image_name, report_path):
 
 
 def run_security_scan(scan_type):
-    scan_type = scan_type.upper().strip()
+    if not isinstance(scan_type, str):
+        return {
+            "success": False,
+            "error": "Scan type must be a string.",
+            "findings": [],
+            "total_findings": 0,
+            "scanner_results": []
+        }
 
+    scan_type = scan_type.upper().strip()
     scanners = {
-        "SAST": [run_bandit, run_semgrep],
-        "SEMGREP": [run_semgrep],
-        "SCA": [run_pip_audit]
+        "SAST": (("Bandit", run_bandit), ("Semgrep", run_semgrep)),
+        "SEMGREP": (("Semgrep", run_semgrep),),
+        "SCA": (("pip-audit", run_pip_audit),)
     }
 
     if scan_type == "FULL":
         selected_scanners = [
-            run_bandit,
-            run_semgrep,
-            run_pip_audit
+            ("Bandit", run_bandit),
+            ("Semgrep", run_semgrep),
+            ("pip-audit", run_pip_audit)
         ]
     else:
-        selected_scanners = scanners.get(scan_type)
+        selected_scanners = scanners.get(scan_type, ())
 
     if not selected_scanners:
         return {
             "success": False,
             "error": f"Scanner not configured for scan type: {scan_type}",
             "findings": [],
-            "total_findings": 0
+            "total_findings": 0,
+            "scanner_results": []
         }
 
-    results = [scanner() for scanner in selected_scanners]
+    results = []
+    for scanner_name, scanner in selected_scanners:
+        try:
+            result = scanner()
+        except Exception as error:
+            result = {
+                "scanner": scanner_name,
+                "success": False,
+                "findings": [],
+                "total_findings": 0,
+                "error": (
+                    f"{scanner_name} raised {type(error).__name__}: {error}"
+                )
+            }
+
+        if not isinstance(result, dict):
+            result = {
+                "scanner": scanner_name,
+                "success": False,
+                "findings": [],
+                "total_findings": 0,
+                "error": f"{scanner_name} returned an invalid result."
+            }
+        else:
+            result = dict(result)
+            result["scanner"] = result.get("scanner") or scanner_name
+            if not isinstance(result.get("success"), bool):
+                result["success"] = False
+                result["error"] = (
+                    result.get("error")
+                    or f"{scanner_name} returned no execution status."
+                )
+            if not isinstance(result.get("findings"), list):
+                result["success"] = False
+                result["findings"] = []
+                result["error"] = (
+                    result.get("error")
+                    or f"{scanner_name} returned an invalid findings list."
+                )
+
+        results.append(result)
 
     all_findings = []
     for result in results:

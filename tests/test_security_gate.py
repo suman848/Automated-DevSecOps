@@ -1,7 +1,87 @@
 ﻿import json
 
+import pytest
+
+from app.services import security_service
 from app.services.security_service import evaluate_security_gate
 from scripts import run_security_gate as security_gate_runner
+
+
+@pytest.mark.parametrize(
+    ("scan_type", "expected"),
+    [
+        ("SAST", ["Bandit", "Semgrep"]),
+        ("SEMGREP", ["Semgrep"]),
+        ("SCA", ["pip-audit"]),
+        ("FULL", ["Bandit", "Semgrep", "pip-audit"])
+    ]
+)
+def test_run_security_scan_dispatches_supported_scanners(
+    monkeypatch, scan_type, expected
+):
+    calls = []
+
+    def fake_scanner(name):
+        def run():
+            calls.append(name)
+            return {
+                "scanner": name,
+                "success": True,
+                "findings": [],
+                "total_findings": 0
+            }
+
+        return run
+
+    for scanner_name, attribute in [
+        ("Bandit", "run_bandit"),
+        ("Semgrep", "run_semgrep"),
+        ("pip-audit", "run_pip_audit")
+    ]:
+        monkeypatch.setattr(
+            security_service,
+            attribute,
+            fake_scanner(scanner_name)
+        )
+
+    result = security_service.run_security_scan(scan_type)
+
+    assert calls == expected
+    assert result["success"] is True
+    assert [item["scanner"] for item in result["scanner_results"]] == expected
+
+
+def test_run_security_scan_rejects_unimplemented_types():
+    result = security_service.run_security_scan("CONTAINER")
+
+    assert result["success"] is False
+    assert result["scanner_results"] == []
+
+
+def test_run_security_scan_continues_after_scanner_exception(monkeypatch):
+    def fail_bandit():
+        raise RuntimeError("Bandit failed.")
+
+    monkeypatch.setattr(security_service, "run_bandit", fail_bandit)
+    monkeypatch.setattr(
+        security_service,
+        "run_semgrep",
+        lambda: {
+            "scanner": "Semgrep",
+            "success": True,
+            "findings": [],
+            "total_findings": 0
+        }
+    )
+
+    result = security_service.run_security_scan("SAST")
+
+    assert result["success"] is False
+    assert [item["scanner"] for item in result["scanner_results"]] == [
+        "Bandit", "Semgrep"
+    ]
+    assert result["scanner_results"][0]["success"] is False
+
 
 def test_low_findings_allow_pipeline():
     scan_result = {

@@ -2,7 +2,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import User
+from app.models import Scan, User
 
 
 class TestConfig:
@@ -63,3 +63,14 @@ def auth_headers(client):
         return {"Authorization": f"Bearer {token}"}
 
     return _auth_headers
+
+
+@pytest.fixture()
+def mark_scan_running(app):
+    def _mark_scan_running(scan_id):
+        with app.app_context():
+            scan = db.session.get(Scan, scan_id)
+            scan.status = "running"
+            db.session.commit()
+
+    return _mark_scan_running

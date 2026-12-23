@@ -16,14 +16,19 @@ def create_app(config_class=Config):
     jwt.init_app(app)
     cors.init_app(app)
 
+    from app.cli import register_cli_commands
+    register_cli_commands(app)
+
     # Register application routes
     from app.routes.auth import auth_bp
     from app.routes.dashboard import dashboard_bp
     from app.routes.scans import scans_bp
+    from app.routes.pages import pages_bp
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(dashboard_bp, url_prefix="/api/dashboard")
     app.register_blueprint(scans_bp, url_prefix="/api/scans")
+    app.register_blueprint(pages_bp)
 
     @app.route("/health", methods=["GET"])
     def health():

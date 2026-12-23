@@ -1,0 +1,54 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Automated DevSecOps | Login</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="login-body">
+
+    <main class="login-layout">
+        <section class="login-brand">
+            <div class="brand-logo">⬡</div>
+            <h1>Automated <span>DevSecOps</span></h1>
+            <p class="subtitle">Secure CI/CD. Continuous Security. Reliable Delivery.</p>
+            <p class="description">
+                An integrated security management platform for Python applications,
+                featuring automated testing, vulnerability scanning and container security.
+            </p>
+
+            <div class="tech-list">
+                <span>Python</span>
+                <span>Flask</span>
+                <span>Jenkins</span>
+                <span>Docker</span>
+                <span>Trivy</span>
+            </div>
+        </section>
+
+        <section class="login-card">
+            <div class="brand-logo">⬡</div>
+            <h2>Welcome Back</h2>
+            <p class="muted">Sign in to your DevSecOps dashboard</p>
+
+            <form id="loginForm">
+                <label for="username">Username</label>
+                <input id="username" type="text"
+                       placeholder="Enter username" required>
+
+                <label for="password">Password</label>
+                <input id="password" type="password"
+                       placeholder="Enter password" required>
+
+                <button type="submit" id="loginButton">Sign In</button>
+                <p id="loginMessage" class="message"></p>
+            </form>
+
+            <p class="muted small">Automated DevSecOps Vulnerability Management System</p>
+        </section>
+    </main>
+
+    <script src="/static/js/login.js"></script>
+</body>
+</html>

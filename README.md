@@ -2,21 +2,26 @@
 
 ## Project overview
 
-Automated DevSecOps is a Python 3.12 Flask REST API for recording security scans
-and findings, with JWT authentication and role-based access. Its CI workflow
-runs unit tests, source dependency/security scanners, and a Docker image
-vulnerability scan. A shared security-gate policy determines whether the
-pipeline may continue.
+Automated DevSecOps is a Python 3.12 Flask application with a dashboard and REST
+API for recording security scans and findings, using JWT authentication and
+role-based access. Its CI workflow runs unit tests, source dependency/security
+scanners, and a Docker image vulnerability scan. A shared security-gate policy
+determines whether the pipeline may continue.
 
-The API stores scan records and findings; it does not itself execute scans
-against submitted repositories. The CI/local scanner scripts are separate
-from the application API.
+The API can execute the existing Bandit, Semgrep, and pip-audit scanners
+against the local application project and persist their findings. It does not
+clone or execute scans against submitted repository URLs. The CI/local scanner
+scripts remain separate from the API.
 
 ## Features
 
 - Account registration, login, and JWT-protected profile access.
+- A responsive dashboard for scan summaries, findings, available scanner
+  reports, and authorized scan execution.
 - `admin`, `analyst`, and `viewer` roles. Public registration creates viewers;
   admins and analysts can create and manage scans and findings.
+- A confirmed local Flask CLI command for promoting an existing active user to
+  `admin` or `analyst`.
 - Scan records, scan status updates, findings, and dashboard summary APIs.
 - Bandit, Semgrep, and pip-audit source/dependency scans.
 - Docker image builds and Trivy vulnerability scans.
@@ -38,8 +43,11 @@ from the application API.
 │   ├── routes/
 │   │   ├── auth.py                  # Registration, login, profile
 │   │   ├── dashboard.py             # Dashboard JSON endpoints
+│   │   ├── pages.py                 # Login and dashboard pages
 │   │   └── scans.py                 # Scan and finding record endpoints
 │   ├── services/security_service.py # Scanner integration and gate policy
+│   ├── static/                      # Dashboard and login styles/scripts
+│   ├── templates/                   # Login and dashboard pages
 │   ├── requirements.txt             # Runtime dependencies
 │   └── requirements-dev.txt         # Test and development scanner packages
 ├── scripts/
@@ -51,11 +59,13 @@ from the application API.
 └── README.md
 ```
 
-The `app/static/` and `app/templates/` files are currently empty placeholders;
-the implemented application surface is a JSON API. Other empty files/directories
-include `docker-compose.yml`, `database/init.sql`, `docker/Dockerfile`, and
-configuration placeholders under `monitoring/` and `security/`; they are not
-used by the current CI workflow.
+The dashboard uses the existing JWT-protected scan and finding APIs. It reads
+scanner JSON reports from `reports/` when those files are present in the Flask
+runtime; missing reports are shown as unavailable. Jenkins build status and
+stage execution status remain unavailable unless a live Jenkins integration is
+configured. Other empty files/directories include `docker-compose.yml`,
+`database/init.sql`, `docker/Dockerfile`, and configuration placeholders under
+`monitoring/` and `security/`; they are not used by the current CI workflow.
 
 ## Technology stack
 
@@ -147,7 +157,9 @@ health, registration, and login.
 | `GET` | `/api/auth/me` | Return the authenticated user's profile. |
 | `GET` | `/api/dashboard/summary` | Return scan totals, finding counts, and recent scans. |
 | `GET` | `/api/dashboard/findings` | Return recent findings visible to the user. |
-| `POST` | `/api/scans/` | Create a scan record; admin or analyst only. |
+| `GET` | `/api/dashboard/reports` | Return available local scanner reports and explicitly unavailable Jenkins/runtime data. |
+| `POST` | `/api/scans/` | Create a pending scan record; admin or analyst only. |
+| `POST` | `/api/scans/start` | Execute a supported scan locally and persist its findings; admin or analyst only. |
 | `GET` | `/api/scans/` | List scans visible to the user. |
 | `GET` | `/api/scans/<scan_id>` | Get a scan and its findings. |
 | `POST` | `/api/scans/<scan_id>/findings` | Add a finding; admin or analyst only. |
@@ -155,6 +167,25 @@ health, registration, and login.
 
 Admins can see all scans. Analysts and viewers are scoped to their own scans;
 viewers cannot create scans, add findings, or change scan status.
+Supported execution types are `SAST` (Bandit and Semgrep), `SEMGREP`,
+`SCA` (pip-audit), and `FULL` (all three). Scan execution is synchronous;
+scanner failures are recorded separately from findings and do not invoke or
+change the security-gate policy. Trivy is available as a separate container
+scan script and is not an API scan type.
+
+### Bootstrapping an administrator or analyst
+
+Public registration always creates a viewer. To promote an existing active
+account locally, run the Flask CLI command from the repository root and
+confirm the prompt:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app app:create_app bootstrap-role --username <username> --role admin
+```
+
+Use `--role analyst` to assign the analyst role. The command requires an
+explicit username and role, rejects inactive or missing users, and records the
+change in the audit log. It does not expose a role-promotion API.
 
 ## Running tests
 
@@ -162,7 +193,7 @@ viewers cannot create scans, add findings, or change scan status.
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-A verified GitHub Actions run passed all 52 pytest tests.
+The test suite includes API, CLI, scanner, and application integration tests.
 
 ## Running security scans
 
